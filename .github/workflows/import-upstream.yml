@@ -1,0 +1,62 @@
+# Brings upstream source into this repository with its real git history.
+# First run imports; later runs merge newer upstream commits. See docs/UPSTREAM.md.
+name: Import or sync upstream
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Ref of the community port to merge"
+        default: refs/tags/v5.3.0-android.20261130
+  push:
+    branches: [main]
+    paths: [".github/workflows/import-upstream.yml"]
+permissions:
+  contents: write
+concurrency: upstream-import
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GIT_LFS_SKIP_SMUDGE: "1"
+      PORT_REF: ${{ inputs.ref || 'refs/tags/v5.3.0-android.20261130' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch upstream history
+        run: |
+          git fetch --no-tags https://github.com/simfeo/blender "+$PORT_REF:refs/heads/port"
+          git fetch --no-tags https://github.com/blender/blender "+refs/heads/android:refs/heads/official"
+      - name: Push vendor branches (in chunks, GitHub limits push size)
+        run: |
+          push_chunked() {
+            local src=$1 dst=$2
+            for c in $(git rev-list --first-parent --reverse "$src" | awk 'NR%15000==0'); do
+              git merge-base --is-ancestor "$c" "origin/$dst" 2>/dev/null && continue
+              git push origin "+$c:refs/heads/$dst"
+            done
+            git push origin "+$src:refs/heads/$dst"
+          }
+          push_chunked port vendor/simfeo
+          push_chunked official vendor/official-android
+      - name: Merge the port into main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git merge-base --is-ancestor port HEAD; then echo "Already merged."; exit 0; fi
+          first=true
+          git merge-base HEAD port >/dev/null && first=false
+          if $first; then
+            git merge --no-commit --no-ff --allow-unrelated-histories port || true
+            # Keep our README and drop GitHub metadata that belongs to Blender.
+            git show port:README.md > README.blender.md
+            git checkout HEAD -- README.md
+            git rm -rfq --ignore-unmatch .github/README.md .github/FUNDING.yml .github/pull_request_template.md
+            git add README.md README.blender.md
+          else
+            git merge --no-commit --no-ff port
+          fi
+          test -z "$(git ls-files -u)" || { git status --short | grep '^U'; exit 1; }
+          git commit -m "Merge upstream port $PORT_REF ($(git rev-parse --short port))"
+          git push origin HEAD:main
