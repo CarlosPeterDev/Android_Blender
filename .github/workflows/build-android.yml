@@ -1,0 +1,156 @@
+# Builds the real Blender Android APK through upstream's CMake + Gradle path.
+name: Build Android APK
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md", ".github/workflows/import-upstream.yml", ".github/workflows/research-probe.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  NDK_VERSION: "30.0.14904198-beta1"
+  GIT_LFS_SKIP_SMUDGE: "1"
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          path: blender
+          lfs: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Host tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build patchelf ccache gcc-14 g++-14 git-lfs
+      - name: Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" "platform-tools" >/dev/null
+      - name: Source assets (Git LFS from projects.blender.org)
+        working-directory: blender
+        run: |
+          git config credential.https://projects.blender.org.helper '!f() { echo username=; echo password=; }; f'
+          git config lfs.url https://projects.blender.org/blender/blender.git/info/lfs
+          git lfs install --local
+          git lfs pull -I "release/**,scripts/**,assets/**,source/**,intern/**,extern/**,locale/**"
+          test "$(stat -c%s release/datafiles/startup.blend)" -gt 1000
+      - name: Prebuilt libraries at the pinned commits
+        working-directory: blender
+        run: |
+          export GIT_LFS_SKIP_SMUDGE=0
+          for name in android_arm64 linux_x64; do
+            sha=$(git ls-tree HEAD "lib/$name" | awk '{print $3}')
+            echo "lib/$name @ $sha" | tee -a "$RUNNER_TEMP/libs.txt"
+            rm -rf "lib/$name" && git init -q "lib/$name"
+            (
+              cd "lib/$name"
+              git config credential.helper '!f() { echo username=; echo password=; }; f'
+              git remote add origin "https://projects.blender.org/blender/lib-$name.git"
+              git lfs install --local
+              git fetch -q --depth 1 origin "$sha"
+              git checkout -q FETCH_HEAD
+              # Keep only the checked-out files, to save disk.
+              rm -rf .git/lfs .git/objects
+            )
+          done
+          df -h /
+      - name: Fix host-suffixed Python extension modules
+        working-directory: blender
+        run: |
+          # The Android libraries were built on macOS and some modules carry a
+          # "-darwin" suffix, which Android's Python does not import.
+          find lib/android_arm64 -name '*.cpython-313-darwin.so' | while read -r f; do
+            file "$f" | grep -q 'ARM aarch64'
+            mv -v "$f" "${f%-darwin.so}-aarch64-linux-android.so"
+          done
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-android-${{ github.run_id }}
+          restore-keys: ccache-android-
+      - name: Static OpenImageDenoise
+        working-directory: blender
+        run: |
+          export ANDROID_NDK_VERSION="$NDK_VERSION"
+          bash build_files/android/build_oidn.sh
+      - name: Build and assemble APK
+        working-directory: blender
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/logs"
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          elif [ "$GITHUB_EVENT_NAME" = release ]; then
+            echo "::error::Release builds need the ANDROID_KEYSTORE_* secrets"; exit 1
+          fi
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK_VERSION"
+          ccache -M 8G
+          make android release ninja \
+            BUILD_DIR="$GITHUB_WORKSPACE/build" \
+            BUILD_CMAKE_ARGS="-DANDROID_NDK_ROOT=$ANDROID_NDK_ROOT -DHOST_C_COMPILER=gcc-14 -DHOST_CXX_COMPILER=g++-14 -DWITH_COMPILER_CCACHE=ON" \
+            2>&1 | tee "$RUNNER_TEMP/logs/build.log"
+          cache=$(find "$GITHUB_WORKSPACE"/build* -maxdepth 2 -name CMakeCache.txt -not -path '*host_tools*' | head -1)
+          dir=$(dirname "$cache")
+          grep -E '^WITH_[A-Z0-9_]+:' "$cache" | sort > "$RUNNER_TEMP/logs/cmake-features.txt"
+          cmake --build "$dir" --target gradle_assemble 2>&1 | tee "$RUNNER_TEMP/logs/gradle.log"
+          rm -f "$RUNNER_TEMP/release.keystore"
+          echo "BUILD_OUT=$dir/gradle/app/build/outputs/apk/release" >> "$GITHUB_ENV"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ~/.cache/ccache
+          key: ccache-android-${{ github.run_id }}
+      - name: Verify APK
+        run: |
+          set -o pipefail
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p dist
+          kind=debug-signed; [ -n "${HAS_KEY:-}" ] && kind=release-signed
+          apk="dist/blender-android-$kind-${GITHUB_SHA::8}.apk"
+          cp "$BUILD_OUT/app-release.apk" "$apk"
+          "$BT/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/logs/signature.txt"
+          "$BT/aapt2" dump badging "$apk" | tee "$RUNNER_TEMP/logs/badging.txt" | head -5
+          unzip -l "$apk" > "$RUNNER_TEMP/logs/contents.txt"
+          grep -q 'lib/arm64-v8a/libblender.so' "$RUNNER_TEMP/logs/contents.txt"
+          ! grep -q 'darwin.so' "$RUNNER_TEMP/logs/contents.txt"
+          (cd dist && sha256sum *.apk | tee SHA256SUMS)
+          { echo "commit: $GITHUB_SHA"; echo "run: $GITHUB_RUN_ID"; cat "$RUNNER_TEMP/libs.txt"; echo "ndk: $NDK_VERSION"; } > dist/BUILD_INFO.txt
+          ls -lh dist
+        env:
+          HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' && '1' || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-android-apk
+          path: dist/
+          if-no-files-found: error
+      - name: Attach to the GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/* -R "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-logs
+          path: ${{ runner.temp }}/logs/

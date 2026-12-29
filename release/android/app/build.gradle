@@ -15,7 +15,8 @@ android {
     compileSdkVersion = 36
 
     defaultConfig {
-        applicationId = 'org.blender.blender'
+        // Unofficial build: do not claim Blender's own application ID.
+        applicationId = 'io.github.carlospeterdev.blenderandroid'
 
         // Passed by the `gradle_assemble` CMake target defined in platform_android_gradle.cmake.
         // TODO: Could also be baked in the gradle.properties file instead of being passed on invocation.
@@ -48,11 +49,25 @@ android {
         ignoreAssetsPattern = ''
     }
 
+    // Release signing comes only from the environment, never from the tree.
+    def releaseKeystore = System.getenv('ANDROID_KEYSTORE_PATH')
+
+    signingConfigs {
+        if (releaseKeystore) {
+            projectRelease {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv('ANDROID_KEYSTORE_PASS')
+                keyAlias = System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword = System.getenv('ANDROID_KEY_PASS')
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // For development: Keep release build debuggable, allowing for package file access (among others).
-            signingConfig = signingConfigs.debug
-            debuggable = true
+            // Without a release keystore this is a development build.
+            signingConfig = releaseKeystore ? signingConfigs.projectRelease : signingConfigs.debug
+            debuggable = !releaseKeystore
         }
     }
 }
