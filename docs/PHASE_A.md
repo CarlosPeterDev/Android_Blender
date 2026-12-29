@@ -1,5 +1,6 @@
 # Phase A: research report (2026-12-29)
 
+Sections 1-8 were written before the import; section 9 corrects them.
 Nothing below was built or run. Claims come from reading source on GitHub and
 from project web pages.
 
@@ -75,7 +76,7 @@ and compact UI later. Seen through search results only.
 ## 6. Risks and blockers
 | Risk | Detail |
 |---|---|
-| Cycles is CPU only | The fork's feature files turn off CUDA, OptiX, HIP and oneAPI; none targets mobile GPUs |
+| Cycles GPU | No Cycles backend targets mobile GPUs; build flags to be confirmed |
 | Other disabled features | OSL, Hydra, XR, NDOF; the fork's common config also lists KTX, Jolt, OpenTimelineIO as off in some configurations |
 | GPU drivers | Mali and older Adreno need workarounds; known Grease Pencil bug on some Mali |
 | Memory | Android can kill the app; the fork caps textures and shadow memory on low-RAM devices, which differs from desktop |
@@ -110,3 +111,56 @@ and compact UI later. Seen through search results only.
 - https://code.blender.org/2026/11/tablet-path-to-release/
 - https://projects.blender.org/lab/blender_mcp
 - https://support.google.com/googleplay/android-developer/answer/9888379
+
+## 9. Update 2026-12-29: import and further findings
+
+### Status
+| Item | State |
+|---|---|
+| Source import with history | Done (see UPSTREAM.md) |
+| Build workflow | Written, **not in the repository and never run** (awaiting approval) |
+| APK built by this project | None |
+| Device testing | None |
+
+### Corrections to the sections above
+- The fork's published APK (SHA-256 `0ab0d845...2748e1b`, matching its site) is
+  built with the official CMake + Gradle path (`make android`) and contains
+  SDL3. `build_files/android/README.md`, `BUILDING.md` and its feature files
+  describe an older path. Feature flags read from them (section 6) are **not
+  confirmed** for the shipped build.
+- That APK has no bundled Python executable, so extension commands run in a
+  thread. Add-ons that start `sys.executable` should be expected to fail.
+
+### Found by inspecting that APK
+- `OpenImageIO`'s Python module is an ARM64 binary named
+  `*.cpython-313-darwin.so`; MaterialX and oslquery use the same suffix.
+  Android's Python is not expected to import these names. The proposed workflow
+  renames them. Not tested on a device.
+
+### Test devices (published specifications, not tested)
+| Device | SoC / GPU | RAM | Android |
+|---|---|---|---|
+| Lenovo Yoga Tab 11 YT-J706X | Helio G90T / Mali-G76 MC4 | 4 or 8 GB | 12 |
+| Galaxy A23 4G (SM-A235) | Snapdragon 680 / Adreno 610 | 4-8 GB | 12 to 14 |
+| Galaxy A23 5G (SM-A236) | Snapdragon 695 / Adreno 619 | 4-8 GB | 12 to 14 |
+
+All are arm64 and meet the fork's Android 12 minimum. The Vulkan version and
+required GPU features were not confirmed for any of them. None is in the fork's
+tested list, and all are below the official "high-end tablet" target. Check with
+a Vulkan capability viewer before claiming support.
+
+### MCP: can the server run natively on Android?
+- The server is Python, and the MCP Python SDK (2.4.1) needs `pydantic`, whose
+  native `pydantic-core` 2.50.5 has no CPython 3.13 Android wheel on PyPI. The
+  same is true for `cryptography`, `cffi` and `pyyaml`; `rpds-py` has one.
+  The official server may pin other versions (its pyproject was not read).
+- So a native runtime looks possible but needs those wheels cross-compiled
+  (for example with cibuildwheel) and shipped with the app. Then either run the
+  server in a thread over a network transport, if the official server offers
+  one, or package an executable interpreter in the native library directory.
+- Termux stays an optional compatibility route. Nothing here is tested.
+
+### Extensions: likely blockers (from source, untested)
+- Platform-restricted extensions and native wheels need `android-arm64` builds.
+- No `multiprocessing`, no spawning of Python.
+- Google Play restricts downloaded native code.

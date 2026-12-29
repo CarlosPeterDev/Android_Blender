@@ -5,6 +5,9 @@ Implemented, Tested, Verified, Blocked. "Investigated" means source or docs were
 read; nothing has been run. This is a seed list; it must be expanded from the
 desktop release before it counts as complete.
 
+No row is Implemented, Tested or Verified by this project. Notes that mention
+"fork config" come from older build files that may not match the shipped APK.
+
 | Feature | Status | Notes | Evidence |
 |---|---|---|---|
 | Interface, editors, workspaces | Not investigated |  | none |
