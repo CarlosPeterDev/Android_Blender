@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 env:
-  SOURCE_RUN: "52695663978"
+  SOURCE_RUN: "52827081131"
   PKG: io.github.carlospeterdev.blenderandroid
   IMAGE: "system-images;android-34;google_apis;x86_64"
 jobs:
@@ -65,15 +65,6 @@ jobs:
           "$ADB" install -g apk/*.apk
           "$ADB" shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
           "$ADB" logcat -c
-          # ARM translation: Java's setenv does not reach the translated libc, so
-          # inject the variable into the process environment (emulator only).
-          "$ADB" root; sleep 5; timeout 60 "$ADB" wait-for-device
-          d=/data/data/$PKG/files
-          printf '#!/system/bin/sh\nexport BLENDER_ANDROID_EXTRACT_DIR=%s/extract HOME=%s/home TMPDIR=/data/data/%s/cache\nexec "$@"\n' "$d" "$d" "$PKG" > w.sh
-          "$ADB" push w.sh /data/local/tmp/w.sh && "$ADB" shell chmod 755 /data/local/tmp/w.sh
-          "$ADB" shell setenforce 0
-          "$ADB" shell "setprop wrap.$PKG /data/local/tmp/w.sh"
-          "$ADB" shell getprop "wrap.$PKG"
           "$ADB" shell "am start -W -n $PKG/org.blender.blender.BlenderActivity --es args '--debug-gpu --log gpu.*,ghost.*,wm.* --log-level debug'"
           shot() { "$ADB" exec-out screencap -p > "shots/$1.png"; echo "$1: pid=$("$ADB" shell pidof "$PKG" | tr -d '\r')"; "$ADB" shell dumpsys activity activities | grep -m3 -E "topResumedActivity|mResumedActivity" || true; }
           sleep 2; shot 01-2s
