@@ -26,6 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "$SOURCE_RUN" -R "$GITHUB_REPOSITORY" -n blender-android-apk -D apk && ls -l apk && (cd apk && sha256sum -c SHA256SUMS)
       - name: Start the emulator
+        timeout-minutes: 20
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses >/dev/null || true
@@ -34,12 +35,28 @@ jobs:
           cfg="$HOME/.android/avd/t.avd/config.ini"
           [ -f "$cfg" ] || cfg="$HOME/.config/.android/avd/t.avd/config.ini"
           printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.keyboard=yes\n' >> "$cfg"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           ADB="$ANDROID_HOME/platform-tools/adb"
-          timeout 600 "$ADB" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 5; done' || { tail -50 emulator.log; exit 1; }
-          "$ADB" shell getprop ro.product.cpu.abilist
-          "$ADB" shell cmd gpu vkjson 2>/dev/null | grep -E '"(deviceName|apiVersion|dualSrcBlend)"' | head || true
+          "$ANDROID_HOME/emulator/emulator" -version | head -1
+          "$ANDROID_HOME/emulator/emulator" -accel-check || true
+          free -g; nproc
+          "$ADB" start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          pid=$!
+          booted=
+          for i in $(seq 1 90); do
+            sleep 10
+            kill -0 $pid 2>/dev/null || { echo "emulator process exited"; break; }
+            state=$(timeout 10 "$ADB" get-state 2>/dev/null || echo none)
+            boot=$(timeout 10 "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            [ $((i % 6)) = 0 ] && echo "t=$((i*10))s state=$state boot=$boot"
+            [ "$boot" = 1 ] && { booted=1; break; }
+          done
+          echo "===== EMULATOR LOG"; tail -60 emulator.log
+          [ -n "$booted" ] || exit 1
+          timeout 30 "$ADB" shell getprop ro.product.cpu.abilist
+          timeout 60 "$ADB" shell cmd gpu vkjson 2>/dev/null | grep -E '"(deviceName|apiVersion|dualSrcBlend)"' | head || true
       - name: Install, launch, interact
+        timeout-minutes: 20
         run: |
           ADB="$ANDROID_HOME/platform-tools/adb"
           mkdir -p shots
@@ -57,10 +74,11 @@ jobs:
           "$ADB" shell input swipe $((w*4/10)) $((h*4/10)) $((w*6/10)) $((h*5/10)) 800; sleep 30; shot 05-drag
       - name: Report
         if: always()
+        timeout-minutes: 8
         run: |
           ADB="$ANDROID_HOME/platform-tools/adb"
-          "$ADB" logcat -d > logcat.txt || true
-          "$ADB" logcat -b crash -d > crash.txt || true
+          timeout 60 "$ADB" logcat -d > logcat.txt || true
+          timeout 60 "$ADB" logcat -b crash -d > crash.txt || true
           echo "===== CRASH BUFFER"; head -80 crash.txt
           echo "===== APP LOG"; grep -iE "blender|ghost|vulkan|vk_|SDL|python|FATAL|libc  |DEBUG   |ndk_translation|$PKG" logcat.txt | grep -v " V " | tail -150
           pip install -q pillow
