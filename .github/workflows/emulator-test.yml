@@ -65,13 +65,22 @@ jobs:
           "$ADB" install -g apk/*.apk
           "$ADB" shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
           "$ADB" logcat -c
+          # ARM translation: Java's setenv does not reach the translated libc, so
+          # inject the variable into the process environment (emulator only).
+          "$ADB" root; sleep 5; timeout 60 "$ADB" wait-for-device
+          "$ADB" shell "setprop wrap.$PKG 'BLENDER_ANDROID_EXTRACT_DIR=/data/data/$PKG/files/extract'"
+          "$ADB" shell getprop "wrap.$PKG"
           "$ADB" shell "am start -W -n $PKG/org.blender.blender.BlenderActivity --es args '--debug-gpu --log gpu.*,ghost.*,wm.* --log-level debug'"
           shot() { "$ADB" exec-out screencap -p > "shots/$1.png"; echo "$1: pid=$("$ADB" shell pidof "$PKG" | tr -d '\r')"; "$ADB" shell dumpsys activity activities | grep -m3 -E "topResumedActivity|mResumedActivity" || true; }
           sleep 2; shot 01-2s
           sleep 10; shot 02-12s
           sleep 60; shot 03-72s
+          sleep 240; shot 04-5min
+          size=$("$ADB" shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*'); w=${size%x*}; h=${size#*x}
+          "$ADB" shell input tap $((w/2)) $((h/2)); sleep 30; shot 05-tap
+          "$ADB" shell input swipe $((w*4/10)) $((h*4/10)) $((w*6/10)) $((h*5/10)) 800; sleep 60; shot 06-drag
           echo "===== APP FILES"
-          "$ADB" shell run-as "$PKG" sh -c 'find . -maxdepth 4 \( -name "*.log" -o -name "*.txt" -o -name "*.crash*" -o -name "*.blend*" \) -not -path "./files/extract/*"; for f in $(find . -maxdepth 4 -name "*crash*.txt" -o -maxdepth 4 -name "*.log" | head -5); do echo "--- $f"; tail -40 "$f"; done' || true
+          "$ADB" shell "run-as $PKG sh -c 'ls -la . files files/home cache; cat cache/*.crash.txt | tail -60'" || true
       - name: Report
         if: always()
         timeout-minutes: 8
@@ -80,7 +89,7 @@ jobs:
           timeout 60 "$ADB" logcat -d > logcat.txt || true
           timeout 60 "$ADB" logcat -b crash -d > crash.txt || true
           echo "===== CRASH BUFFER"; head -80 crash.txt
-          echo "===== BLENDER LOG"; grep -E " (I|W|E|F|D) (blender|SDL|SDL/[A-Z]+|SDLActivity|AndroidRuntime) *:|ActivityTaskManager.*(finish|$PKG)|has died|exit" logcat.txt | grep -v AppsFilter | head -400
+          echo "===== BLENDER LOG"; grep -E " (V|I|W|E|F|D) (blender|SDL|SDL/[A-Z]+|SDLActivity|AndroidRuntime) *:|ActivityTaskManager.*(finish|$PKG)|has died|exit" logcat.txt | grep -v AppsFilter | head -400
           echo "===== APP LOG"; grep -iE "blender|ghost|vulkan|vk_|SDL|python|FATAL|libc  |DEBUG   |ndk_translation|$PKG" logcat.txt | grep -vE " V |AppsFilter" | tail -40
           pip install -q pillow
           python3 - <<'PY'
