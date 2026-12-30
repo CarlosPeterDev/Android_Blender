@@ -63,10 +63,11 @@ jobs:
           timeout 30 "$ADB" shell getprop ro.product.cpu.abilist
           timeout 60 "$ADB" shell cmd gpu vkjson 2>/dev/null | grep -E '"(deviceName|apiVersion|dualSrcBlend|geometryShader)"' | head || true
       - name: Install, launch, interact
-        timeout-minutes: 20
+        timeout-minutes: 28
         run: |
           ADB="$ANDROID_HOME/platform-tools/adb"
           mkdir -p shots
+          "$ADB" shell settings put secure immersive_mode_confirmations confirmed
           "$ADB" install -g apk/*.apk
           "$ADB" shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
           "$ADB" logcat -c
@@ -75,10 +76,12 @@ jobs:
           sleep 2; shot 01-2s
           sleep 10; shot 02-12s
           sleep 60; shot 03-72s
-          sleep 240; shot 04-5min
+          threads() { echo "--- threads at $1"; "$ADB" shell top -H -b -n 1 -m 12 | tail -18; }
+          threads 72s
+          sleep 300; shot 04-6min; threads 6min
+          sleep 600; shot 05-16min; threads 16min
           size=$("$ADB" shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*'); w=${size%x*}; h=${size#*x}
-          "$ADB" shell input tap $((w/2)) $((h/2)); sleep 30; shot 05-tap
-          "$ADB" shell input swipe $((w*4/10)) $((h*4/10)) $((w*6/10)) $((h*5/10)) 800; sleep 60; shot 06-drag
+          "$ADB" shell input tap $((w/2)) $((h/2)); sleep 30; shot 06-tap
           echo "===== APP FILES"
           "$ADB" shell "run-as $PKG sh -c 'ls -la . files files/home cache; cat cache/*.crash.txt | tail -60'" || true
       - name: Report
