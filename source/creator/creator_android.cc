@@ -76,6 +76,24 @@ int main(int argc, char *argv[])
 
   /* Root of the extracted install tree, set by BlenderActivity. */
   const char *extract_dir = getenv("BLENDER_ANDROID_EXTRACT_DIR");
+
+  /* TEST BRANCH ONLY: under an x86_64 emulator's ARM translation, variables set from Java do not
+   * reach the translated libc. Rebuild them from the package name. */
+  static std::string fallback_dir;
+  if (extract_dir == nullptr) {
+    char package[256] = {0};
+    if (FILE *cmdline = fopen("/proc/self/cmdline", "r")) {
+      const size_t length = fread(package, 1, sizeof(package) - 1, cmdline);
+      package[length] = '\0';
+      fclose(cmdline);
+    }
+    const std::string data_dir = std::string("/data/data/") + package;
+    setenv("HOME", (data_dir + "/files/home").c_str(), 1);
+    setenv("TMPDIR", (data_dir + "/cache").c_str(), 1);
+    fallback_dir = data_dir + "/files/extract";
+    extract_dir = fallback_dir.c_str();
+    printf("creator: using fallback directory %s\n", extract_dir);
+  }
   if (extract_dir == nullptr) {
     printf("creator: BLENDER_ANDROID_EXTRACT_DIR is not set.\n");
     return EXIT_FAILURE;
