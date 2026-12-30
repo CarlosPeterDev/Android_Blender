@@ -40,7 +40,23 @@ jobs:
       - name: Android SDK and NDK
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" "platform-tools" >/dev/null
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKM" "platforms;android-36" "build-tools;36.0.0" "platform-tools" >/dev/null
+          "$SDKM" --list --channel=3 2>/dev/null | grep -o 'ndk;[0-9][^ |]*' | sort -u > /tmp/ndks || true
+          cat /tmp/ndks
+          dest="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if grep -qx "ndk;$NDK_VERSION" /tmp/ndks; then
+            "$SDKM" --channel=3 "ndk;$NDK_VERSION" >/dev/null
+          else
+            # The beta is not offered by sdkmanager: use Google's official archive.
+            curl -fsSL -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r30-beta1-linux.zip
+            mkdir -p /tmp/ndk "$ANDROID_HOME/ndk"
+            unzip -q /tmp/ndk.zip -d /tmp/ndk
+            rm /tmp/ndk.zip
+            mv /tmp/ndk/android-ndk-r30* "$dest"
+          fi
+          grep Pkg.Revision "$dest/source.properties"
+          grep -q "14904198" "$dest/source.properties"
       - name: Source assets (Git LFS from projects.blender.org)
         working-directory: blender
         run: |
