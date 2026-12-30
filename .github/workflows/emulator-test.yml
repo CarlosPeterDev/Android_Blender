@@ -28,7 +28,7 @@ jobs:
       - name: Start the emulator
         timeout-minutes: 20
         run: |
-          sudo apt-get update -q >/dev/null && sudo apt-get install -y -q libpulse0 libnss3 libxkbfile1 >/dev/null
+          sudo apt-get update -q >/dev/null && sudo apt-get install -y -q libpulse0 libnss3 libxkbfile1 mesa-vulkan-drivers vulkan-tools xvfb >/dev/null
           export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses >/dev/null || true
@@ -42,7 +42,12 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -accel-check || true
           free -g; nproc
           "$ADB" start-server
-          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          # Host-side Vulkan through Mesa lavapipe (has geometry shaders, unlike SwiftShader).
+          export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          Xvfb :99 -screen 0 2560x1600x24 >/dev/null 2>&1 &
+          export DISPLAY=:99; sleep 3
+          vulkaninfo --summary 2>/dev/null | grep -E "deviceName|apiVersion" || true
+          ANDROID_EMU_VK_ICD=lavapipe nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu host > emulator.log 2>&1 &
           pid=$!
           booted=
           for i in $(seq 1 90); do
@@ -53,10 +58,10 @@ jobs:
             [ $((i % 6)) = 0 ] && echo "t=$((i*10))s state=$state boot=$boot"
             [ "$boot" = 1 ] && { booted=1; break; }
           done
-          echo "===== EMULATOR LOG"; tail -60 emulator.log
+          echo "===== EMULATOR LOG"; grep -iE "vulkan|gpu|error|icd" emulator.log | head -40
           [ -n "$booted" ] || exit 1
           timeout 30 "$ADB" shell getprop ro.product.cpu.abilist
-          timeout 60 "$ADB" shell cmd gpu vkjson 2>/dev/null | grep -E '"(deviceName|apiVersion|dualSrcBlend)"' | head || true
+          timeout 60 "$ADB" shell cmd gpu vkjson 2>/dev/null | grep -E '"(deviceName|apiVersion|dualSrcBlend|geometryShader)"' | head || true
       - name: Install, launch, interact
         timeout-minutes: 20
         run: |
