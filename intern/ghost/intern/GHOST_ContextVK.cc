@@ -1051,7 +1051,7 @@ GHOST_ContextVK::GHOST_ContextVK(const GHOST_ContextParams &context_params,
       render_frame_(0),
       use_hdr_swapchain_(false)
 {
-  frame_data_.reserve(6);
+  frame_data_.reserve(7);
 }
 
 GHOST_ContextVK::~GHOST_ContextVK()
@@ -1782,27 +1782,20 @@ GHOST_TSuccess GHOST_ContextVK::recreateSwapchain(bool use_hdr_swapchain)
     create_info.compositeAlpha = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
   }
   else {
-    /* The opaque bit is not guaranteed: Android surfaces commonly advertise only
-     * INHERIT, and passing a bit the surface never reported leaves the swapchain
-     * undefined rather than failing outright, so the damage surfaces later and
-     * elsewhere. Take the first bit that is actually supported. */
-    static const VkCompositeAlphaFlagBitsKHR fallbacks[] = {
+    /* Pick a supported composite alpha mode. With INHERIT, use the platform defaults
+     * as Blender does not set the blending mode through native window system commands. */
+    const VkCompositeAlphaFlagBitsKHR fallback_modes[] = {
         VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
         VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
-        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
         VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+        VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
     };
-    create_info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    for (const VkCompositeAlphaFlagBitsKHR candidate : fallbacks) {
-      if (capabilities.supportedCompositeAlpha & candidate) {
-        create_info.compositeAlpha = candidate;
+    for (VkCompositeAlphaFlagBitsKHR mode : fallback_modes) {
+      if (capabilities.supportedCompositeAlpha & mode) {
+        create_info.compositeAlpha = mode;
         break;
       }
     }
-    CLOG_DEBUG(&LOG,
-               "Swapchain compositeAlpha 0x%x (supported mask 0x%x).",
-               int(create_info.compositeAlpha),
-               int(capabilities.supportedCompositeAlpha));
     context_params_.use_alpha = false;
   }
   create_info.presentMode = present_mode;
