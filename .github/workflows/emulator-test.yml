@@ -1,0 +1,87 @@
+# Installs a built APK on an x86_64 emulator (ARM translation, software Vulkan).
+name: Emulator smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/emulator]
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE_RUN: "52695663978"
+  PKG: io.github.carlospeterdev.blenderandroid
+  IMAGE: "system-images;android-34;google_apis;x86_64"
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Free disk space and enable KVM
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Download the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$SOURCE_RUN" -R "$GITHUB_REPOSITORY" -n blender-android-apk -D apk && ls -l apk && (cd apk && sha256sum -c SHA256SUMS)
+      - name: Start the emulator
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses >/dev/null || true
+          "$SDKM" platform-tools emulator "$IMAGE" >/dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n t -k "$IMAGE" -d pixel_tablet
+          cfg="$HOME/.android/avd/t.avd/config.ini"
+          [ -f "$cfg" ] || cfg="$HOME/.config/.android/avd/t.avd/config.ini"
+          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.keyboard=yes\n' >> "$cfg"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          timeout 600 "$ADB" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 5; done' || { tail -50 emulator.log; exit 1; }
+          "$ADB" shell getprop ro.product.cpu.abilist
+          "$ADB" shell cmd gpu vkjson 2>/dev/null | grep -E '"(deviceName|apiVersion|dualSrcBlend)"' | head || true
+      - name: Install, launch, interact
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          mkdir -p shots
+          "$ADB" install -g apk/*.apk
+          "$ADB" shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
+          "$ADB" logcat -c
+          "$ADB" shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+          shot() { "$ADB" exec-out screencap -p > "shots/$1.png"; echo "$1: pid=$("$ADB" shell pidof "$PKG" | tr -d '\r')"; }
+          sleep 30; shot 01-30s
+          sleep 90; shot 02-2min
+          sleep 180; shot 03-5min
+          size=$("$ADB" shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*'); w=${size%x*}; h=${size#*x}
+          echo "screen $size"
+          "$ADB" shell input tap $((w/2)) $((h/2)); sleep 20; shot 04-tap
+          "$ADB" shell input swipe $((w*4/10)) $((h*4/10)) $((w*6/10)) $((h*5/10)) 800; sleep 30; shot 05-drag
+      - name: Report
+        if: always()
+        run: |
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" logcat -d > logcat.txt || true
+          "$ADB" logcat -b crash -d > crash.txt || true
+          echo "===== CRASH BUFFER"; head -80 crash.txt
+          echo "===== APP LOG"; grep -iE "blender|ghost|vulkan|vk_|SDL|python|FATAL|libc  |DEBUG   |ndk_translation|$PKG" logcat.txt | grep -v " V " | tail -150
+          pip install -q pillow
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for p in sorted(glob.glob('shots/*.png')):
+              try: im = Image.open(p).convert('RGB')
+              except Exception as e: print(p, e); continue
+              im.thumbnail((960, 960)); b = io.BytesIO(); im.save(b, 'JPEG', quality=60)
+              s = base64.b64encode(b.getvalue()).decode()
+              print('@@BEGIN', os.path.basename(p)[:-4])
+              for i in range(0, len(s), 4000): print('@@D', s[i:i+4000])
+              print('@@END')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-results
+          path: |
+            shots/
+            logcat.txt
+            crash.txt
+            emulator.log
