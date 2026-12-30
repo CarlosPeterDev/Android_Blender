@@ -28,12 +28,14 @@ jobs:
       - name: Start the emulator
         timeout-minutes: 20
         run: |
+          sudo apt-get update -q >/dev/null && sudo apt-get install -y -q libpulse0 libnss3 libxkbfile1 >/dev/null
+          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses >/dev/null || true
           "$SDKM" platform-tools emulator "$IMAGE" >/dev/null
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n t -k "$IMAGE" -d pixel_tablet
-          cfg="$HOME/.android/avd/t.avd/config.ini"
-          [ -f "$cfg" ] || cfg="$HOME/.config/.android/avd/t.avd/config.ini"
+          cfg="$ANDROID_AVD_HOME/t.avd/config.ini"
+          test -f "$cfg"
           printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.keyboard=yes\n' >> "$cfg"
           ADB="$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/emulator/emulator" -version | head -1
