@@ -36,3 +36,6 @@ No row is Implemented, Tested or Verified by this project. Notes that mention
 | External display, multiple windows | Not investigated |  | none |
 | Autosave and crash recovery | Investigated | Fork writes a session file on backgrounding | none |
 | XR, NDOF devices | Investigated | Off in fork config | none |
+
+Build status (2026-12-30): the APK builds in CI and its signature verifies.
+This says nothing about whether any feature works; nothing has run on a device.

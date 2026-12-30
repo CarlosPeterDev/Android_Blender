@@ -164,3 +164,19 @@ a Vulkan capability viewer before claiming support.
 - Platform-restricted extensions and native wheels need `android-arm64` builds.
 - No `multiprocessing`, no spawning of Python.
 - Google Play restricts downloaded native code.
+
+## 10. Update 2026-12-30: first successful build
+
+- Run 52648838225, commit b2554f00, about 78 minutes: success.
+- APK `blender-android-debug-signed-b2554f00.apk`, about 309 MB, SHA-256
+  `ada4089b4699e725283c5d9ec45ff39b23832106db89adcc2f9d2f3787c24e4b`.
+- `apksigner verify`: passed (v2 scheme), certificate `CN=Android Debug`.
+- Package `io.github.carlospeterdev.blenderandroid`, version 5.3.0-release,
+  minSdk 29, targetSdk 36. CI checks that `libblender.so` is present and that
+  no `darwin.so` module remains.
+- Fixed on the way: the NDK r30 beta was not found by `sdkmanager`; the
+  workflow now falls back to Google's official NDK archive.
+- The debug key is generated on each runner, so a later debug build cannot
+  update an installed one. Uninstall first (this removes app data), or set the
+  `ANDROID_KEYSTORE_*` secrets.
+- Not tested: installation, launch, any editor or feature on any device.
