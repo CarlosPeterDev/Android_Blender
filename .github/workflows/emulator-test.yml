@@ -36,7 +36,7 @@ jobs:
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n t -k "$IMAGE" -d pixel_tablet
           cfg="$ANDROID_AVD_HOME/t.avd/config.ini"
           test -f "$cfg"
-          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.keyboard=yes\n' >> "$cfg"
+          printf 'hw.cpu.ncore=4\nhw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.keyboard=yes\n' >> "$cfg"
           ADB="$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/emulator/emulator" -version | head -1
           "$ANDROID_HOME/emulator/emulator" -accel-check || true
@@ -73,10 +73,15 @@ jobs:
           "$ADB" logcat -c
           "$ADB" shell "am start -W -n $PKG/org.blender.blender.BlenderActivity --es args '--debug-gpu --log gpu.*,ghost.*,wm.* --log-level debug'"
           shot() { "$ADB" exec-out screencap -p > "shots/$1.png"; echo "$1: pid=$("$ADB" shell pidof "$PKG" | tr -d '\r')"; "$ADB" shell dumpsys activity activities | grep -m3 -E "topResumedActivity|mResumedActivity" || true; }
-          sleep 2; shot 01-2s
+          sleep 30
+          if ! "$ADB" shell pidof "$PKG" >/dev/null; then
+            echo "pid=none after first launch; launching again"
+            "$ADB" shell "am start -W -n $PKG/org.blender.blender.BlenderActivity --es args '--debug-gpu --log gpu.*,ghost.*,wm.* --log-level debug'"
+          fi
+          sleep 2; shot 01-start
           sleep 10; shot 02-12s
           sleep 60; shot 03-72s
-          threads() { echo "--- threads at $1"; "$ADB" shell top -H -b -n 1 -m 12 | tail -18; }
+          threads() { echo "--- threads at $1"; "$ADB" shell top -H -b -n 1 -m 12 | head -18; }
           threads 72s
           sleep 300; shot 04-6min; threads 6min
           sleep 600; shot 05-16min; threads 16min
