@@ -180,3 +180,18 @@ a Vulkan capability viewer before claiming support.
   update an installed one. Uninstall first (this removes app data), or set the
   `ANDROID_KEYSTORE_*` secrets.
 - Not tested: installation, launch, any editor or feature on any device.
+
+## 11. Update 2026-12-31: emulator smoke test
+
+Workflow on branch `test/emulator` (x86_64 Android 14 emulator, ARM translation).
+**Blender's interface never appeared. No feature is tested by this.**
+
+- Install and asset extraction: work.
+- Unmodified APK: exits, `BLENDER_ANDROID_EXTRACT_DIR is not set`. Likely the
+  translation layer not passing Java's `setenv` to native code; unconfirmed on ARM.
+- Test-only build (branch `test/emulator-build`, adds a fallback path):
+  - SwiftShader GPU: rejected (no geometry shaders), then SIGSEGV at address 0.
+    That crash on the "no suitable GPU" path needs a look.
+  - Lavapipe GPU: passes that check, logs `Create SDL system`, then black screen
+    for 16 minutes with the app idle. Cause unknown.
+- One run restarted the activity during launch and exited. Cause unknown.
