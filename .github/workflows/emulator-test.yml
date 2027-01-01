@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 env:
-  SOURCE_RUN: "52827081131"
+  SOURCE_RUN: "53192103340"
   PKG: io.github.carlospeterdev.blenderandroid
   IMAGE: "system-images;android-34;google_apis;x86_64"
 jobs:
@@ -70,25 +70,15 @@ jobs:
           "$ADB" shell settings put secure immersive_mode_confirmations confirmed
           "$ADB" install -g apk/*.apk
           "$ADB" shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
-          "$ADB" logcat -c
-          "$ADB" shell "am start -W -n $PKG/org.blender.blender.BlenderActivity --es args '--debug-gpu --log gpu.*,ghost.*,wm.* --log-level debug'"
-          shot() { "$ADB" exec-out screencap -p > "shots/$1.png"; echo "$1: pid=$("$ADB" shell pidof "$PKG" | tr -d '\r')"; "$ADB" shell dumpsys activity activities | grep -m3 -E "topResumedActivity|mResumedActivity" || true; }
-          sleep 30
-          if ! "$ADB" shell pidof "$PKG" >/dev/null; then
-            echo "pid=none after first launch; launching again"
-            "$ADB" shell "am start -W -n $PKG/org.blender.blender.BlenderActivity --es args '--debug-gpu --log gpu.*,ghost.*,wm.* --log-level debug'"
-          fi
-          sleep 2; shot 01-start
-          sleep 10; shot 02-12s
-          sleep 60; shot 03-72s
-          threads() { echo "--- threads at $1"; "$ADB" shell top -H -b -n 1 -m 12 | head -18; }
-          threads 72s
-          sleep 300; shot 04-6min; threads 6min
-          sleep 600; shot 05-16min; threads 16min
-          size=$("$ADB" shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*'); w=${size%x*}; h=${size#*x}
-          "$ADB" shell input tap $((w/2)) $((h/2)); sleep 30; shot 06-tap
-          echo "===== APP FILES"
-          "$ADB" shell "run-as $PKG sh -c 'ls -la . files files/home cache; cat cache/*.crash.txt | tail -60'" || true
+          mkdir -p shots
+          for n in 1 2; do
+            "$ADB" shell "am start -W -n $PKG/org.blender.blender.BlenderActivity"
+            sleep 60; "$ADB" exec-out screencap -p > shots/launch$n.png
+            "$ADB" shell am force-stop "$PKG" || true; sleep 5
+          done
+          echo "===== DOWNLOADS"; "$ADB" shell ls -l /sdcard/Download
+          "$ADB" shell "head -c 1500 /sdcard/Download/blender-report-*.txt; echo; grep -c . /sdcard/Download/blender-report-*.txt; grep -E 'previous exit|EXTRACT_DIR|TRACE' /sdcard/Download/blender-report-*.txt | head"
+
       - name: Report
         if: always()
         timeout-minutes: 8
