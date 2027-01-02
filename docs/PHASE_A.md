@@ -191,3 +191,15 @@ Fix on branch `test/adreno-timeline`: ship Khronos `VK_LAYER_KHRONOS_timeline_se
 (Apache-2.0, pinned commit in the workflow) and enable it only when a driver lacks the
 feature. Status: Implemented. Build run 53222297554 passed signature verification.
 **Not tested on the device.** The null crash when no GPU qualifies is still open.
+
+## 13. A23 second report and GPU support across devices
+
+With the layer enabled, the A23 got further and then hit an assertion inside the layer: it copied
+the `VkDeviceCreateInfo::pNext` chain and aborted on structures missing from its size list.
+`build_files/android/vel_timeline_semaphore.patch` changes the flag in place instead. Reproduced
+and verified on lavapipe (device creation, 200 timeline submits/waits). **Not tested on a phone.**
+
+Minimum requirements of the APK: Android 10, arm64, Vulkan 1.1 with geometry shaders, fragment
+stores and atomics, image cube arrays, draw-indirect first instance, buffer device address and
+swapchain. Missing timeline semaphores are covered by the layer. Devices missing anything else
+cannot run Blender; they now get a message naming the reason instead of a null-pointer crash.

@@ -110,6 +110,7 @@ jobs:
           # Khronos Vulkan-ExtensionLayer (Apache-2.0), for GPUs without timeline semaphores.
           git clone -q https://github.com/KhronosGroup/Vulkan-ExtensionLayer.git "$RUNNER_TEMP/vel"
           git -C "$RUNNER_TEMP/vel" checkout -q e33542fd202affe37e9b90767ba2c79207caeb22
+          git -C "$RUNNER_TEMP/vel" apply "$GITHUB_WORKSPACE/blender/build_files/android/vel_timeline_semaphore.patch"
           git clone -q --depth 1 --branch v1.4.370 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/vkh"
           bin="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
           src="$RUNNER_TEMP/vel"

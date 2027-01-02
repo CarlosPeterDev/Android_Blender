@@ -1,0 +1,53 @@
+diff --git a/layers/timeline_semaphore.c b/layers/timeline_semaphore.c
+index 74503fb..3f6cd18 100644
+--- a/layers/timeline_semaphore.c
++++ b/layers/timeline_semaphore.c
+@@ -2360,31 +2360,28 @@ static VkResult timeline_CreateDevice(
+     /* Clear timelineSemaphore before calling icd CreateDevice since icd possibly doesn't support it.
+      * Even icd supports it, do not enable it when this layer is enabled.
+      */
+-    const VkPhysicalDeviceVulkan12Features *vulkan12_features =
++    /* Android port: switch the flag off in place for the driver call and restore it afterwards.
++     * Copying the chain instead needs the size of every structure in it, and this layer aborts
++     * on the ones missing from its list, many of which Blender passes.
++     */
++    VkPhysicalDeviceVulkan12Features *vulkan12_features = (void *)
+         vk_find_struct_const(pCreateInfo->pNext, PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
+-    const VkPhysicalDeviceTimelineSemaphoreFeaturesKHR *timeline_features =
++    VkPhysicalDeviceTimelineSemaphoreFeaturesKHR *timeline_features = (void *)
+         vk_find_struct_const(pCreateInfo->pNext, PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR);
+ 
+-    VkDeviceCreateInfo *pNewCreateInfo = NULL;
+-
+-    if (vulkan12_features || timeline_features) {
+-        pNewCreateInfo = clone_device_create_info_pnext(pAllocator ? pAllocator : &instance->alloc,
+-                                                        pCreateInfo);
+-
+-        if (pNewCreateInfo == NULL)
+-            return VK_ERROR_OUT_OF_HOST_MEMORY;
+-    }
++    const VkBool32 saved_vulkan12 = vulkan12_features ? vulkan12_features->timelineSemaphore : VK_FALSE;
++    const VkBool32 saved_timeline = timeline_features ? timeline_features->timelineSemaphore : VK_FALSE;
++    if (vulkan12_features)
++        vulkan12_features->timelineSemaphore = VK_FALSE;
++    if (timeline_features)
++        timeline_features->timelineSemaphore = VK_FALSE;
+ 
+-    VkResult result = fpCreateDevice(physicalDevice,
+-                                     pNewCreateInfo ? pNewCreateInfo : pCreateInfo,
+-                                     pAllocator,
+-                                     pDevice);
++    VkResult result = fpCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice);
+ 
+-    /* Free the cloned CreateInfo */
+-    if (pNewCreateInfo) {
+-        free_device_create_info_pnext(pAllocator ? pAllocator : &instance->alloc,
+-                                      pNewCreateInfo);
+-    }
++    if (vulkan12_features)
++        vulkan12_features->timelineSemaphore = saved_vulkan12;
++    if (timeline_features)
++        timeline_features->timelineSemaphore = saved_timeline;
+ 
+     if (result != VK_SUCCESS)
+         return result;
