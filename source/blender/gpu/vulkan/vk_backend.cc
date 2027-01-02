@@ -52,6 +52,8 @@
 #include "vk_vertex_buffer.hh"
 #include "vk_work_in_flight.hh"
 
+#include "GHOST_VulkanLayers.hh"
+
 #include "vk_backend.hh"
 
 namespace blender {
@@ -388,6 +390,10 @@ static bool vk_instance_create_for_platform_checks(VkInstance *r_instance)
   vk_instance_info.pApplicationInfo = &vk_application_info;
   vk_instance_info.ppEnabledExtensionNames = vk_instance_extensions;
   vk_instance_info.enabledExtensionCount = 1;
+  if (GHOST_vulkan_need_timeline_layer(vkGetInstanceProcAddr)) {
+    vk_instance_info.enabledLayerCount = 1;
+    vk_instance_info.ppEnabledLayerNames = &GHOST_VK_TIMELINE_LAYER;
+  }
 
   *r_instance = VK_NULL_HANDLE;
   vkCreateInstance(&vk_instance_info, nullptr, r_instance);

@@ -35,6 +35,7 @@
 
 #include "GHOST_ContextVK.hh"
 #include "GHOST_Types.hh"
+#include "GHOST_VulkanLayers.hh"
 
 #ifdef __ANDROID__
 #  include "GHOST_AndroidMemoryTier.hh"
@@ -464,6 +465,10 @@ struct GHOST_InstanceVK {
                                                     extensions.enabled.data()
 
     };
+    if (GHOST_vulkan_need_timeline_layer(volk::vkGetInstanceProcAddr)) {
+      vk_instance_create_info.enabledLayerCount = 1;
+      vk_instance_create_info.ppEnabledLayerNames = &GHOST_VK_TIMELINE_LAYER;
+    }
 
 
     VK_CHECK(volk::vkCreateInstance(&vk_instance_create_info, nullptr, &vk_instance), false);
