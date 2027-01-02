@@ -180,3 +180,14 @@ a Vulkan capability viewer before claiming support.
   update an installed one. Uninstall first (this removes app data), or set the
   `ANDROID_KEYSTORE_*` secrets.
 - Not tested: installation, launch, any editor or feature on any device.
+
+## 12. First real-device result: Samsung Galaxy A23 (SM-A235F, Android 14)
+
+Crash report: files extract (~39 s) and Blender's main starts. The Adreno 610 is then
+rejected because it lacks timeline semaphores (the only missing feature reported), followed
+by a null-pointer SIGSEGV on the unsupported-GPU path.
+
+Fix on branch `test/adreno-timeline`: ship Khronos `VK_LAYER_KHRONOS_timeline_semaphore`
+(Apache-2.0, pinned commit in the workflow) and enable it only when a driver lacks the
+feature. Status: Implemented. Build run 53222297554 passed signature verification.
+**Not tested on the device.** The null crash when no GPU qualifies is still open.
