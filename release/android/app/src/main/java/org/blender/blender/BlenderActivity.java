@@ -1,6 +1,5 @@
 package org.blender.blender;
 
-import android.app.ActivityManager;
 import android.content.Context;
 import android.content.res.AssetManager;
 import android.content.Intent;
@@ -69,6 +68,10 @@ public class BlenderActivity extends SDLActivity {
             Collections.addAll(arguments, extraArguments.trim().split("\\s+"));
         }
 
+        if (touchScript != null) {
+            Collections.addAll(arguments, "--python", touchScript.getAbsolutePath());
+        }
+
         if (startupBlendFile != null) {
             arguments.add(startupBlendFile);
         }
@@ -77,6 +80,8 @@ public class BlenderActivity extends SDLActivity {
 
     /* Resolved in onCreate(), before SDLActivity would forward the intent's raw URI path as a drop event. */
     private String startupBlendFile = null;
+    /* Blender side of the touch UI; null leaves the plain desktop interface. */
+    private File touchScript = null;
 
     /* Map an incoming .blend to a path Blender can open: the original file when it is reachable in shared
      * storage (so saving and relative paths work), otherwise a private copy. */
@@ -157,7 +162,7 @@ public class BlenderActivity extends SDLActivity {
 
     private int renderScaleDivisor = 1;
 
-    /* Devices under 6GB cannot hold full-resolution targets next to the rest of the system.
+    /* Full resolution unless the user chose the low memory screen in the touch UI menu.
      * Override with `adb shell setprop debug.blender.renderdiv N` (1..4). */
     private int computeRenderScaleDivisor() {
         try {
@@ -173,9 +178,7 @@ public class BlenderActivity extends SDLActivity {
         catch (Exception e) {
             /* No override available, use the memory based default. */
         }
-        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
-        ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(info);
-        return info.totalMem < 6L * 1024 * 1024 * 1024 ? 2 : 1;
+        return TouchUi.fullResolution(this) ? 1 : 2;
     }
 
     @Override
@@ -337,7 +340,12 @@ public class BlenderActivity extends SDLActivity {
             setIntent(new Intent(getIntent()).setData(null));
         }
 
+        touchScript = TouchUi.installBridge(this);
+
         super.onCreate(savedInstanceState);
+        if (touchScript != null && mLayout != null) {
+            TouchUi.attach(this, mLayout, touchScript);
+        }
         requestAllFilesAccessIfNeeded();
     }
 

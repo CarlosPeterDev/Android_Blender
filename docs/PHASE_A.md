@@ -217,3 +217,11 @@ Minimum requirements of the APK: Android 10, arm64, Vulkan 1.1 with geometry sha
 stores and atomics, image cube arrays, draw-indirect first instance, buffer device address and
 swapchain. Missing timeline semaphores are covered by the layer. Devices missing anything else
 cannot run Blender; they now get a message naming the reason instead of a null-pointer crash.
+
+## 14. Touch UI, first version
+
+`TouchUi.java` draws large buttons over the viewport and `assets/touchui/bridge.py` runs them in
+Blender. Touch mode uses a separate "Touch" workspace with one 3D viewport; "Classic UI" returns to
+the desktop layout, and Search reaches every operator, so no desktop feature is removed. Screen
+resolution is now full by default (was half under 6 GB RAM), with a low memory option in Menu.
+Tested: the bridge's commands in desktop Blender 4.0.2 under Xvfb, not 5.3. Not tested on a phone.
