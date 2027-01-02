@@ -104,6 +104,25 @@ jobs:
         run: |
           export ANDROID_NDK_VERSION="$NDK_VERSION"
           bash build_files/android/build_oidn.sh
+      - name: Build the timeline semaphore layer
+        run: |
+          set -euo pipefail
+          # Khronos Vulkan-ExtensionLayer (Apache-2.0), for GPUs without timeline semaphores.
+          git clone -q https://github.com/KhronosGroup/Vulkan-ExtensionLayer.git "$RUNNER_TEMP/vel"
+          git -C "$RUNNER_TEMP/vel" checkout -q e33542fd202affe37e9b90767ba2c79207caeb22
+          git -C "$RUNNER_TEMP/vel" apply "$GITHUB_WORKSPACE/blender/build_files/android/vel_timeline_semaphore.patch"
+          git clone -q --depth 1 --branch v1.4.370 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/vkh"
+          bin="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          src="$RUNNER_TEMP/vel"
+          inc="-I$RUNNER_TEMP/vkh/include -I$src/layers -I$src/utils"
+          "$bin/aarch64-linux-android29-clang" -c -O2 -fPIC $inc "$src/layers/timeline_semaphore.c" -o "$RUNNER_TEMP/timeline.o"
+          "$bin/aarch64-linux-android29-clang++" -c -O2 -fPIC -fno-exceptions $inc "$src/layers/hash_table.cpp" -o "$RUNNER_TEMP/hash.o"
+          out="$GITHUB_WORKSPACE/blender/release/android/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$out"
+          "$bin/aarch64-linux-android29-clang++" -shared -static-libstdc++ -Wl,--no-undefined \
+            "$RUNNER_TEMP/timeline.o" "$RUNNER_TEMP/hash.o" -llog -o "$out/libVkLayer_khronos_timeline_semaphore.so"
+          ls -l "$out"
+
       - name: Build and assemble APK
         working-directory: blender
         env:
@@ -149,6 +168,7 @@ jobs:
           "$BT/aapt2" dump badging "$apk" | tee "$RUNNER_TEMP/logs/badging.txt" | head -5
           unzip -l "$apk" > "$RUNNER_TEMP/logs/contents.txt"
           grep -q 'lib/arm64-v8a/libblender.so' "$RUNNER_TEMP/logs/contents.txt"
+          grep -q 'lib/arm64-v8a/libVkLayer_khronos_timeline_semaphore.so' "$RUNNER_TEMP/logs/contents.txt"
           ! grep -q 'darwin.so' "$RUNNER_TEMP/logs/contents.txt"
           (cd dist && sha256sum *.apk | tee SHA256SUMS)
           { echo "commit: $GITHUB_SHA"; echo "run: $GITHUB_RUN_ID"; cat "$RUNNER_TEMP/libs.txt"; echo "ndk: $NDK_VERSION"; } > dist/BUILD_INFO.txt

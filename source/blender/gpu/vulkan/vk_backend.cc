@@ -6,6 +6,10 @@
  * \ingroup gpu
  */
 
+#ifdef __ANDROID__
+#  include <dlfcn.h>
+#  include <unistd.h>
+#endif
 #include <algorithm>
 #include <cstdio>
 #include <mutex>
@@ -51,6 +55,8 @@
 #include "vk_uniform_buffer.hh"
 #include "vk_vertex_buffer.hh"
 #include "vk_work_in_flight.hh"
+
+#include "GHOST_VulkanLayers.hh"
 
 #include "vk_backend.hh"
 
@@ -388,12 +394,32 @@ static bool vk_instance_create_for_platform_checks(VkInstance *r_instance)
   vk_instance_info.pApplicationInfo = &vk_application_info;
   vk_instance_info.ppEnabledExtensionNames = vk_instance_extensions;
   vk_instance_info.enabledExtensionCount = 1;
+  if (GHOST_vulkan_need_timeline_layer(vkGetInstanceProcAddr)) {
+    vk_instance_info.enabledLayerCount = 1;
+    vk_instance_info.ppEnabledLayerNames = &GHOST_VK_TIMELINE_LAYER;
+  }
 
   *r_instance = VK_NULL_HANDLE;
   vkCreateInstance(&vk_instance_info, nullptr, r_instance);
 
   return *r_instance != VK_NULL_HANDLE;
 }
+
+#ifdef __ANDROID__
+/* Without a usable GPU the window manager goes on to crash, so say why and leave instead. SDL is
+ * looked up at run time to keep the GPU module free of a link dependency on it. */
+static void android_report_unsupported_gpu_and_exit(const std::string &reason)
+{
+  using MessageBoxFn = bool (*)(uint32_t, const char *, const char *, void *);
+  MessageBoxFn message_box = reinterpret_cast<MessageBoxFn>(
+      dlsym(RTLD_DEFAULT, "SDL_ShowSimpleMessageBox"));
+  if (message_box) {
+    const std::string message = "This device's graphics driver cannot run Blender.\n\n" + reason;
+    message_box(0x10 /* SDL_MESSAGEBOX_ERROR */, "Blender", message.c_str(), nullptr);
+  }
+  _exit(1);
+}
+#endif
 
 bool VKBackend::is_supported()
 {
@@ -402,9 +428,14 @@ bool VKBackend::is_supported()
   VkInstance vk_instance = VK_NULL_HANDLE;
   if (!vk_instance_create_for_platform_checks(&vk_instance)) {
     CLOG_WARN(&LOG, "Unable to initialize a Vulkan 1.1 instance.");
+#ifdef __ANDROID__
+    android_report_unsupported_gpu_and_exit("Vulkan 1.1 is not available.");
+#endif
     return false;
   }
   volkLoadInstanceOnly(vk_instance);
+
+  std::string unsupported_reason = "No Vulkan GPU with a usable driver was found.";
 
   /* Go over all the devices. */
   uint32_t physical_devices_count = 0;
@@ -447,6 +478,7 @@ bool VKBackend::is_supported()
     ss.seekp(-2, std::ios_base::end);
     ss << "]";
     CLOG_WARN(&LOG, "%s", ss.str().c_str());
+    unsupported_reason = ss.str();
   }
 
   /* No device found meeting the minimum requirements. */
@@ -455,6 +487,9 @@ bool VKBackend::is_supported()
   CLOG_ERROR(&LOG,
              "No Vulkan device found that meets the minimum requirements. "
              "Updating GPU driver can improve compatibility.");
+#ifdef __ANDROID__
+  android_report_unsupported_gpu_and_exit(unsupported_reason);
+#endif
   return false;
 }
 

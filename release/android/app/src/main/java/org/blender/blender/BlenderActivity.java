@@ -61,6 +61,8 @@ public class BlenderActivity extends SDLActivity {
         /* NOTE: naively whitespace-split, quoting (as in --python-expr "something space something") is not supported. */
         List<String> arguments = new ArrayList<>();
         Intent intent = getIntent();
+        /* Diagnostic build: log window and GPU start-up. */
+        Collections.addAll(arguments, "--log", "ghost.*,gpu.*");
 
         String extraArguments = intent.getStringExtra("args");
         if (extraArguments != null && !extraArguments.trim().isEmpty()) {
@@ -300,6 +302,8 @@ public class BlenderActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        /* Before anything native loads, so a crash on startup is still reported next launch. */
+        CrashReport.saveForPreviousRun(this);
         try {
             File extractDir = extractIfNeeded();
 
